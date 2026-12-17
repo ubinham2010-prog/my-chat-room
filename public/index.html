@@ -1,0 +1,448 @@
+
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>게임방 | 실시간 채팅</title>
+<script src="/socket.io/socket.io.js"></script>
+<style>
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  font-family: Arial, sans-serif;
+  background: #edf7ff;
+  color: #334155;
+}
+button, input { font: inherit; }
+button {
+  border: 0;
+  border-radius: 10px;
+  padding: 12px 18px;
+  background: #69b9ed;
+  color: white;
+  cursor: pointer;
+  font-weight: bold;
+}
+button:hover { background: #459edb; }
+input {
+  width: 100%;
+  padding: 13px;
+  border: 1px solid #cbddec;
+  border-radius: 10px;
+  outline: none;
+}
+input:focus { border-color: #69b9ed; }
+.hidden { display: none !important; }
+
+.container {
+  width: min(900px, 94%);
+  margin: 40px auto;
+}
+.panel {
+  background: white;
+  border-radius: 18px;
+  padding: 28px;
+  box-shadow: 0 5px 25px #8bb9d522;
+}
+h1 { color: #399bd9; margin-top: 0; }
+h2 { font-size: 18px; }
+.subtitle { color: #8193a5; }
+.form { display: flex; flex-direction: column; gap: 12px; }
+.host-login {
+  margin-top: 35px;
+  padding-top: 20px;
+  border-top: 1px solid #e8eff5;
+}
+.host-login small { color: #91a2b2; }
+.notice {
+  background: #eaf6ff;
+  padding: 13px;
+  border-radius: 10px;
+  color: #398dc8;
+  margin: 15px 0;
+}
+#chatScreen {
+  display: grid;
+  grid-template-columns: 1fr 230px;
+  gap: 15px;
+}
+.chat-main { min-width: 0; }
+.chat-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px;
+  border-bottom: 1px solid #e8eff5;
+  padding-bottom: 12px;
+}
+.chat-header h1 { font-size: 22px; margin: 0; }
+#onlineCount { color: #6b9aba; font-size: 13px; }
+#pinnedNotice {
+  background: #fff7d9;
+  padding: 12px;
+  border-radius: 10px;
+  margin-top: 12px;
+  color: #947328;
+  overflow-wrap: anywhere;
+}
+#messages {
+  height: 390px;
+  overflow-y: auto;
+  padding: 15px 3px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.message { overflow-wrap: anywhere; }
+.message .name {
+  font-size: 12px;
+  color: #8a9baa;
+  margin-bottom: 4px;
+}
+.message .bubble {
+  display: inline-block;
+  background: #edf6fc;
+  border-radius: 12px;
+  padding: 10px 13px;
+  max-width: 90%;
+  white-space: pre-wrap;
+}
+.message.mine .bubble { background: #d9efff; }
+.message.mine { text-align: right; }
+.chat-input {
+  display: flex;
+  gap: 8px;
+}
+.chat-input input { min-width: 0; }
+.chat-input button { white-space: nowrap; }
+.sidebar {
+  border-left: 1px solid #e8eff5;
+  padding-left: 15px;
+}
+.sidebar section { margin-bottom: 25px; }
+.person {
+  padding: 10px 0;
+  border-bottom: 1px solid #edf1f5;
+  font-size: 13px;
+}
+.person button {
+  padding: 6px 9px;
+  margin: 5px 3px 0 0;
+  font-size: 12px;
+}
+.reject, .danger { background: #e98b8b; }
+.reject:hover, .danger:hover { background: #d86c6c; }
+.secondary { background: #91aabd; }
+#ownerPanel { margin-top: 15px; }
+#ownerPanel input { margin-bottom: 8px; }
+#status { color: #dd7777; font-size: 13px; margin-top: 10px; }
+@media(max-width:650px) {
+  .container { margin: 15px auto; }
+  .panel { padding: 18px; }
+  #chatScreen { grid-template-columns: 1fr; }
+  .sidebar {
+    border-left: 0;
+    border-top: 1px solid #e8eff5;
+    padding: 15px 0 0;
+  }
+  #messages { height: 350px; }
+}
+</style>
+</head>
+<body>
+<div class="container">
+
+  <!-- 화면 1: 입구 -->
+  <div id="entryScreen" class="panel">
+    <h1>🎮 게임방</h1>
+    <p class="subtitle">게임을 좋아하는 사람들이 모이는 공간!</p>
+    <div class="notice">
+      방장이 먼저 들어와야 입장할 수 있어요.
+    </div>
+
+    <div class="form">
+      <input id="nickname" maxlength="15" placeholder="사용할 닉네임을 입력하세요">
+      <button id="requestBtn">입장 요청하기</button>
+    </div>
+
+    <div class="host-login">
+      <small>방장 전용 입장</small>
+      <div class="form" style="margin-top:12px">
+        <input id="password" type="password" placeholder="방장 암호 입력">
+        <button id="hostBtn">방장으로 입장</button>
+      </div>
+    </div>
+    <p id="status"></p>
+  </div>
+
+  <!-- 화면 2: 입장 확인 -->
+  <div id="waitingScreen" class="panel hidden">
+    <h1>⏳ 입장 확인 중</h1>
+    <p>방장이 수락하면 바로 들어가요!</p>
+    <p class="subtitle">잠시만 기다려 주세요.</p>
+    <button id="cancelBtn" class="secondary">요청 취소</button>
+  </div>
+
+  <!-- 화면 3: 채팅방 -->
+  <div id="chatScreen" class="panel hidden">
+    <main class="chat-main">
+      <div class="chat-header">
+        <h1>🎮 게임방</h1>
+        <span id="onlineCount">참여자 0명</span>
+      </div>
+
+      <div id="pinnedNotice" class="hidden"></div>
+
+      <div id="messages"></div>
+
+      <form id="messageForm" class="chat-input">
+        <input id="messageInput" maxlength="500"
+          placeholder="메시지를 입력하세요..." autocomplete="off">
+        <button type="submit">보내기</button>
+      </form>
+    </main>
+
+    <!-- 방장 전용 메뉴 -->
+    <aside id="ownerPanel" class="sidebar hidden">
+      <section>
+        <h2>👥 입장 대기자</h2>
+        <div id="pendingList"></div>
+      </section>
+
+      <section>
+        <h2>📌 공지 고정</h2>
+        <input id="noticeInput" maxlength="200"
+          placeholder="공지 내용을 입력하세요">
+        <button id="pinBtn">공지 등록</button>
+        <button id="unpinBtn" class="secondary">공지 해제</button>
+      </section>
+
+      <section>
+        <h2>🚪 참여자 관리</h2>
+        <div id="memberList"></div>
+      </section>
+
+      <button id="closeBtn" class="danger">방 닫기</button>
+    </aside>
+  </div>
+</div>
+
+<script>
+const socket = io();
+
+const $ = id => document.getElementById(id);
+
+let myNickname = "";
+let isOwner = false;
+let myRole = "guest";
+
+function showScreen(screen) {
+  ["entryScreen", "waitingScreen", "chatScreen"].forEach(id => {
+    $(id).classList.add("hidden");
+  });
+  $(screen).classList.remove("hidden");
+}
+
+function status(message) {
+  $("status").textContent = message;
+}
+
+function enterChat(owner) {
+  isOwner = owner;
+  myRole = owner ? "owner" : "guest";
+  $("ownerPanel").classList.toggle("hidden", !owner);
+  showScreen("chatScreen");
+}
+
+function addMessage(data) {
+  const item = document.createElement("div");
+  item.className = "message" +
+    (data.nickname === myNickname ? " mine" : "");
+
+  const name = document.createElement("div");
+  name.className = "name";
+  name.textContent = data.nickname + (data.isOwner ? " 👑" : "");
+
+  const bubble = document.createElement("div");
+  bubble.className = "bubble";
+  bubble.textContent = data.message;
+
+  item.append(name, bubble);
+  $("messages").appendChild(item);
+  $("messages").scrollTop = $("messages").scrollHeight;
+}
+
+function renderMembers(members) {
+  $("onlineCount").textContent =
+    "참여자 " + members.length + "명";
+
+  $("memberList").replaceChildren();
+
+  members.forEach(member => {
+    const item = document.createElement("div");
+    item.className = "person";
+    item.textContent = member.nickname +
+      (member.isOwner ? " 👑 방장" : "");
+
+    if (isOwner && !member.isOwner) {
+      const kick = document.createElement("button");
+      kick.className = "reject";
+      kick.textContent = "내보내기";
+      kick.onclick = () => {
+        if (confirm(member.nickname + "님을 내보낼까요?")) {
+          socket.emit("kick-member", member.id);
+        }
+      };
+      item.appendChild(kick);
+    }
+    $("memberList").appendChild(item);
+  });
+}
+
+function renderPending(list) {
+  $("pendingList").replaceChildren();
+
+  if (!list.length) {
+    $("pendingList").textContent = "대기자가 없습니다.";
+    return;
+  }
+
+  list.forEach(person => {
+    const item = document.createElement("div");
+    item.className = "person";
+
+    const name = document.createElement("div");
+    name.textContent = person.nickname;
+    item.appendChild(name);
+
+    const accept = document.createElement("button");
+    accept.textContent = "수락";
+    accept.onclick = () =>
+      socket.emit("approve-join", person.id);
+
+    const reject = document.createElement("button");
+    reject.textContent = "거절";
+    reject.className = "reject";
+    reject.onclick = () =>
+      socket.emit("reject-join", person.id);
+
+    item.append(accept, reject);
+    $("pendingList").appendChild(item);
+  });
+}
+
+// 일반 사용자 입장 요청
+$("requestBtn").onclick = () => {
+  const nickname = $("nickname").value.trim();
+  if (!nickname) return status("닉네임을 입력해 주세요.");
+
+  myNickname = nickname;
+  socket.emit("request-join", nickname);
+};
+
+// 방장 입장
+$("hostBtn").onclick = () => {
+  const password = $("password").value;
+  if (!password) return status("암호를 입력해 주세요.");
+
+  socket.emit("host-login", password);
+};
+
+// 요청 취소
+$("cancelBtn").onclick = () => {
+  socket.emit("cancel-request");
+  showScreen("entryScreen");
+};
+
+// 메시지 보내기
+$("messageForm").onsubmit = event => {
+  event.preventDefault();
+  const message = $("messageInput").value.trim();
+  if (!message) return;
+
+  socket.emit("send-message", message);
+  $("messageInput").value = "";
+};
+
+// 공지 등록
+$("pinBtn").onclick = () => {
+  socket.emit("pin-notice", $("noticeInput").value);
+};
+
+$("unpinBtn").onclick = () => {
+  socket.emit("pin-notice", "");
+};
+
+// 방 닫기
+$("closeBtn").onclick = () => {
+  if (confirm("정말 방을 닫을까요? 모든 참여자가 퇴장합니다.")) {
+    socket.emit("close-room");
+  }
+};
+
+// 서버 응답
+socket.on("host-success", data => {
+  myNickname = "방장";
+  enterChat(true);
+  $("messages").replaceChildren();
+  $("messages").textContent = "게임방에 입장했습니다!";
+  renderMembers(data.members);
+});
+
+socket.on("join-pending", () => {
+  showScreen("waitingScreen");
+});
+
+socket.on("join-approved", data => {
+  enterChat(false);
+  $("messages").replaceChildren();
+  data.history.forEach(addMessage);
+  if (data.notice) showNotice(data.notice);
+});
+
+socket.on("join-rejected", message => {
+  showScreen("entryScreen");
+  status(message);
+});
+
+socket.on("join-error", message => {
+  status(message);
+});
+
+socket.on("new-message", addMessage);
+
+socket.on("members-update", renderMembers);
+
+socket.on("pending-update", list => {
+  if (isOwner) renderPending(list);
+});
+
+socket.on("notice-update", showNotice);
+
+function showNotice(message) {
+  const notice = $("pinnedNotice");
+  notice.textContent = message ? "📌 공지: " + message : "";
+  notice.classList.toggle("hidden", !message);
+}
+
+socket.on("kicked", message => {
+  alert(message);
+  location.reload();
+});
+
+socket.on("room-closed", message => {
+  alert(message);
+  location.reload();
+});
+
+socket.on("connect", () => {
+  status("서버에 연결되었습니다.");
+});
+
+socket.on("disconnect", () => {
+  status("서버 연결이 끊겼습니다. 새로고침해 주세요.");
+});
+</script>
+</body>
+</html>
